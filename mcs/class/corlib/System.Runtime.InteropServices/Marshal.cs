@@ -554,7 +554,11 @@ namespace System.Runtime.InteropServices
 #if FULL_AOT_RUNTIME
 			throw new PlatformNotSupportedException ();
 #else
-			throw new NotImplementedException ();
+			int dwLastError = GetLastWin32Error();
+			if ((dwLastError & 0x80000000) == 0x80000000)
+				return dwLastError;
+			else
+				return (dwLastError & 0x0000FFFF) | unchecked((int)0x80070000);
 #endif
 		}
 
@@ -1593,6 +1597,7 @@ namespace System.Runtime.InteropServices
 			const int COR_E_ARRAYTYPEMISMATCH = unchecked ((int)0x80131503L);
 			const int COR_E_BADIMAGEFORMAT = unchecked ((int)0x8007000BL);
 			const int ERROR_BAD_FORMAT = unchecked ((int)0x0B);
+			const int ERROR_SHARING_VIOLATION = unchecked ((int)0x80070020);
 			//const int COR_E_COMEMULATE_ERROR = unchecked ((int)?);
 			const int COR_E_CONTEXTMARSHAL = unchecked ((int)0x80131504L);
 			//const int COR_E_CORE = unchecked ((int)?);
@@ -1671,6 +1676,8 @@ namespace System.Runtime.InteropServices
 				case COR_E_BADIMAGEFORMAT:
 				case ERROR_BAD_FORMAT:
 					return new BadImageFormatException ();
+				case ERROR_SHARING_VIOLATION:
+					return new System.IO.FileLoadException ();
 //				case COR_E_COMEMULATE_ERROR:
 //					return new COMEmulateException ();
 				case COR_E_CONTEXTMARSHAL:

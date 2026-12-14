@@ -818,13 +818,26 @@ public class Tests {
 	public static extern int mono_test_marshal_array_delegate4_2 (string[] arr, int len, ArrayDelegate4_2 d);
 
 	public static int array_delegate4_2 (int i, string j, string[] arr) {
-		return (arr == null) ? 0 : 1;
+		return (arr == null) ? 1 : 0;
 	}
 
-	public static int test_0_marshal_array_delegate_no_marshal_directive () {
+	public static int test_1_marshal_array_delegate_no_marshal_directive_null () {
 		try {
-			mono_test_marshal_array_delegate4_2 (null, 0, new ArrayDelegate4_2 (array_delegate4_2));
-			return 1;
+			return mono_test_marshal_array_delegate4_2 (null, 0, new ArrayDelegate4_2 (array_delegate4_2));
+		}
+		catch (MarshalDirectiveException) {
+			return 0;
+		}
+	}
+
+	public static int array_delegate4_2_2 (int i, string j, string[] arr) {
+		return (arr != null && arr.Length == 1 && arr[0].CompareTo("ABC") == 0) ? 1 : 0;
+	}
+
+	public static int test_1_marshal_array_delegate_no_marshal_directive_string () {
+		try {
+			string[] arr = new string [] { "ABC", "DEF" };
+			return mono_test_marshal_array_delegate4_2 (arr, 0, new ArrayDelegate4_2 (array_delegate4_2_2));
 		}
 		catch (MarshalDirectiveException) {
 			return 0;
@@ -839,14 +852,13 @@ public class Tests {
 	public static extern int mono_test_marshal_array_delegate4_3 (string[] arr, int len, ArrayDelegate4_3 d);
 
 	public int array_delegate4_3 (int i, string j, string[] arr) {
-		return (arr == null) ? 0 : 1;
+		return (arr == null) ? 1 : 0;
 	}
 
-	public static int test_0_marshal_array_delegate_no_marshal_directive_instance () {
+	public static int test_1_marshal_array_delegate_no_marshal_directive_instance () {
 		try {
 			Tests t = new Tests ();
-			mono_test_marshal_array_delegate4_3 (null, 0, new ArrayDelegate4_3 (t.array_delegate4_3));
-			return 1;
+			return mono_test_marshal_array_delegate4_3 (null, 0, new ArrayDelegate4_3 (t.array_delegate4_3));
 		}
 		catch (MarshalDirectiveException) {
 			return 0;

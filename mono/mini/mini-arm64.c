@@ -122,19 +122,24 @@ get_delegate_invoke_impl (gboolean has_target, gboolean param_count, guint32 *co
 	MINI_BEGIN_CODEGEN ();
 
 	if (has_target) {
-		start = code = mono_global_codeman_reserve (12);
+		start = code = mono_global_codeman_reserve (16);
+
+		/* Prevent reordering of method_ptr read with invoke_impl read to get here */
+		arm_dmb (code, ARM_DMB_LD);
 
 		/* Replace the this argument with the target */
 		arm_ldrx (code, ARMREG_IP0, ARMREG_R0, MONO_STRUCT_OFFSET (MonoDelegate, method_ptr));
 		arm_ldrx (code, ARMREG_R0, ARMREG_R0, MONO_STRUCT_OFFSET (MonoDelegate, target));
 		code = mono_arm_emit_brx (code, ARMREG_IP0);
 
-		g_assert ((code - start) <= 12);
+		g_assert ((code - start) <= 16);
 	} else {
 		int size, i;
 
-		size = 8 + param_count * 4;
+		size = 12 + param_count * 4;
 		start = code = mono_global_codeman_reserve (size);
+
+		arm_dmb (code, ARM_DMB_LD);
 
 		arm_ldrx (code, ARMREG_IP0, ARMREG_R0, MONO_STRUCT_OFFSET (MonoDelegate, method_ptr));
 		/* slide down the arguments */

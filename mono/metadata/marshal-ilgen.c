@@ -2767,39 +2767,48 @@ emit_marshal_array_ilgen (EmitMarshalContext *m, int argnum, MonoType *t,
 			mono_mb_emit_exception_marshal_directive (mb, msg);
 			return conv_arg;
 		}
-		if (!spec) {
-			char *msg = g_strdup ("[MarshalAs] attribute required to marshal arrays to managed code.");
-			mono_mb_emit_exception_marshal_directive (mb, msg);
-			return conv_arg;
-		}
 
-		switch (spec->native) {
-		case MONO_NATIVE_LPARRAY:
-			break;
-		default: {
-			char *msg = g_strdup ("Unsupported array type marshalling to managed code.");
-			mono_mb_emit_exception_marshal_directive (mb, msg);
-			return conv_arg;
-		}
-		}
-
-		/* FIXME: t is from the method which is wrapped, not the delegate type */
-		/* g_assert (t->attrs & PARAM_ATTRIBUTE_IN); */
-
-		param_num = spec->data.array_data.param_num;
-		num_elem = spec->data.array_data.num_elem;
-		if (spec->data.array_data.elem_mult == 0)
-			/* param_num is not specified */
-			param_num = -1;
-
-		if (param_num == -1) {
-			if (num_elem == -1)
-				num_elem = 1;
-			else if (num_elem <= 0) {
-				char *msg = g_strdup ("Either SizeConst or SizeParamIndex should be specified when marshalling arrays to managed code.");
+		if (spec) {
+			switch (spec->native) {
+			case MONO_NATIVE_LPARRAY:
+				break;
+			case MONO_NATIVE_SAFEARRAY:
+#ifndef DISABLE_COM
+				if (spec->data.safearray_data.elem_type != MONO_VARIANT_VARIANT) {
+					char *msg = g_strdup ("Only SAFEARRAY(VARIANT) marshalling to managed code is implemented.");
+					mono_mb_emit_exception_marshal_directive (mb, msg);
+					return conv_arg;
+				}
+				return mono_cominterop_emit_marshal_safearray (m, argnum, t, spec, conv_arg, conv_arg_type, action);
+#endif
+			default: {
+				char *msg = g_strdup ("Unsupported array type marshalling to managed code.");
 				mono_mb_emit_exception_marshal_directive (mb, msg);
 				return conv_arg;
 			}
+			}
+
+			/* FIXME: t is from the method which is wrapped, not the delegate type */
+			/* g_assert (t->attrs & PARAM_ATTRIBUTE_IN); */
+
+			param_num = spec->data.array_data.param_num;
+			num_elem = spec->data.array_data.num_elem;
+			if (spec->data.array_data.elem_mult == 0)
+				/* param_num is not specified */
+				param_num = -1;
+
+			if (param_num == -1) {
+				if (num_elem == -1)
+					num_elem = 1;
+				else if (num_elem <= 0) {
+					char *msg = g_strdup ("Either SizeConst or SizeParamIndex should be specified when marshalling arrays to managed code.");
+					mono_mb_emit_exception_marshal_directive (mb, msg);
+					return conv_arg;
+				}
+			}
+		} else {
+			param_num = -1;
+			num_elem = 1;
 		}
 
 		mono_mb_emit_byte (mb, CEE_LDNULL);

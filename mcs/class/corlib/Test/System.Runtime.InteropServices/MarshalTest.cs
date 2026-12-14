@@ -314,6 +314,21 @@ namespace MonoTests.System.Runtime.InteropServices
 				Assert.AreEqual ("m", ex.ParamName, "#5");
 			}
 		}
+
+		[DllImport ("kernel32.dll", SetLastError = true)]
+		static extern void SetLastError (int dwErrCode);
+
+		[Test]
+		public void GetHRForLastWin32Error ()
+		{
+			if (RunningOnUnix)
+				Assert.Ignore ("GetHRForLastWin32Error only applies to Windows.");
+
+			const int ERROR_SHARING_VIOLATION = unchecked ((int) 0x80070020);
+
+			SetLastError (ERROR_SHARING_VIOLATION);
+			Assert.AreEqual (ERROR_SHARING_VIOLATION, Marshal.GetHRForLastWin32Error());
+		}
 #endif
 
 		[Test]
@@ -863,16 +878,26 @@ namespace MonoTests.System.Runtime.InteropServices
 		{
 			const int E_OUTOFMEMORY = unchecked ((int) 0x8007000E);
 			const int E_INVALIDARG = unchecked ((int) 0X80070057);
-			
+			const int ERROR_SHARING_VIOLATION = unchecked ((int) 0x80070020);
+
 			Exception ex = Marshal.GetExceptionForHR (E_OUTOFMEMORY);
 			Assert.AreEqual (typeof (OutOfMemoryException), ex.GetType (), "E_OUTOFMEMORY");
-			
+
 			ex = Marshal.GetExceptionForHR (E_INVALIDARG);
 			Assert.AreEqual (typeof (ArgumentException), ex.GetType (), "E_INVALIDARG");
+
+			ex = Marshal.GetExceptionForHR (ERROR_SHARING_VIOLATION);
+			Assert.AreEqual (typeof (FileLoadException), ex.GetType (), "ERROR_SHARING_VIOLATION");
 		}
 		bool RunningOnMono {
 			get {
 				return (Type.GetType ("System.MonoType", false) != null);
+			}
+		}
+		bool RunningOnUnix {
+			get {
+				int platform = (int) Environment.OSVersion.Platform;
+				return ((platform == 4) || (platform == 128) || (platform == 6));
 			}
 		}
 

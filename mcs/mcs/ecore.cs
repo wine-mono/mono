@@ -7628,6 +7628,7 @@ namespace Mono.CSharp {
 						Error_AssignmentEventOnly (ec);
 
 					FieldExpr ml = new FieldExpr (spec.BackingField, loc);
+					ml.ConditionalAccess = ConditionalAccess;
 
 					InstanceExpression = null;
 
