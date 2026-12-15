@@ -120,10 +120,41 @@ mono_coop_win32_sleep_ex (DWORD timeout, BOOL alertable)
 	return win32_sleep_ex (timeout, alertable, TRUE);
 }
 
+static gboolean
+needs_message_pump (void)
+{
+	APTTYPE apttype;
+	APTTYPEQUALIFIER qualifier;
+	return SUCCEEDED(CoGetApartmentType (&apttype, &qualifier)) &&
+			(apttype == APTTYPE_STA || apttype == APTTYPE_MAINSTA);
+}
+
+static DWORD
+map_cowait_result (HRESULT hr, DWORD ret)
+{
+	if (hr == RPC_S_CALLPENDING) {
+		ret = WAIT_TIMEOUT;
+	} else if (FAILED (hr)) {
+		ret = WAIT_FAILED;
+	} else {
+		ret += WAIT_OBJECT_0;
+	}
+
+	return ret;
+}
+
 static DWORD
 win32_wait_for_single_object_ex_interrupt_checked (MonoThreadInfo *info, HANDLE handle, DWORD timeout, BOOL alertable)
 {
 	WIN32_CHECK_INTERRUPT (info, alertable);
+	if (alertable && needs_message_pump ()) {
+		HRESULT hr;
+		DWORD ret;
+
+		hr = CoWaitForMultipleHandles (COWAIT_ALERTABLE, timeout, 1, &handle, &ret);
+		return map_cowait_result (hr, ret);
+	}
+
 	return WaitForSingleObjectEx (handle, timeout, alertable);
 }
 
@@ -164,6 +195,14 @@ static DWORD
 win32_wait_for_multiple_objects_ex_interrupt_checked (MonoThreadInfo *info, DWORD count, CONST HANDLE *handles, BOOL waitAll, DWORD timeout, BOOL alertable)
 {
 	WIN32_CHECK_INTERRUPT (info, alertable);
+	if (alertable && (!waitAll || count == 1) && needs_message_pump ()) {
+		HRESULT hr;
+		DWORD ret;
+
+		hr = CoWaitForMultipleHandles (COWAIT_ALERTABLE, timeout, count, (LPHANDLE)handles, &ret);
+		return map_cowait_result (hr, ret);
+	}
+
 	return WaitForMultipleObjectsEx (count, handles, waitAll, timeout, alertable);
 }
 
