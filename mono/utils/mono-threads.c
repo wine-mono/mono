@@ -1873,11 +1873,18 @@ mono_threads_signal_thread_handle (MonoThreadHandle* thread_handle)
 	mono_os_event_set (&thread_handle->event);
 }
 
-#define INTERRUPT_STATE ((MonoThreadInfoInterruptToken*) (size_t) -1)
+#define INTERRUPT_STATE 1
+
+static gboolean
+token_is_interrupted(const MonoThreadInfoInterruptToken *token)
+{
+	return (uintptr_t)token & INTERRUPT_STATE;
+}
 
 struct _MonoThreadInfoInterruptToken {
 	void (*callback) (gpointer data);
 	gpointer data;
+	struct _MonoThreadInfoInterruptToken *prev;
 };
 
 /*
@@ -1913,13 +1920,15 @@ mono_thread_info_install_interrupt (void (*callback) (gpointer data), gpointer d
 
 	previous_token = (MonoThreadInfoInterruptToken *)mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, token, NULL);
 
-	if (previous_token) {
-		if (previous_token != INTERRUPT_STATE)
-			g_error ("mono_thread_info_install_interrupt: previous_token should be INTERRUPT_STATE (%p), but it was %p", INTERRUPT_STATE, previous_token);
+	while (previous_token != token->prev) {
+		if (token_is_interrupted(previous_token)) {
+			g_free (token);
+			*interrupted = TRUE;
+			break;
+		}
 
-		g_free (token);
-
-		*interrupted = TRUE;
+		token->prev = previous_token;
+		previous_token = (MonoThreadInfoInterruptToken *)mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, token, token->prev);
 	}
 
 	THREADS_INTERRUPT_DEBUG ("interrupt install    tid %p token %p previous_token %p interrupted %s\n",
@@ -1930,7 +1939,7 @@ void
 mono_thread_info_uninstall_interrupt (gboolean *interrupted)
 {
 	MonoThreadInfo *info;
-	MonoThreadInfoInterruptToken *previous_token;
+	MonoThreadInfoInterruptToken *previous_token, *cur_token;
 
 	/* Common to uninstall interrupt handler around OS API's affecting last error. */
 	/* This method could call OS API's on some platforms that will reset last error so make sure to restore */
@@ -1943,12 +1952,17 @@ mono_thread_info_uninstall_interrupt (gboolean *interrupted)
 	info = mono_thread_info_current ();
 	g_assertf (info, ""); // f includes __func__
 
-	previous_token = (MonoThreadInfoInterruptToken *)mono_atomic_xchg_ptr ((gpointer*) &info->interrupt_token, NULL);
+	while (!token_is_interrupted(previous_token = info->interrupt_token)) {
+		cur_token = previous_token;
+		previous_token = (MonoThreadInfoInterruptToken *)mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, cur_token->prev, cur_token);
+		if (previous_token == cur_token)
+			break;
+	}
 
 	/* only the installer can uninstall the token */
 	g_assert (previous_token);
 
-	if (previous_token == INTERRUPT_STATE) {
+	if (token_is_interrupted(previous_token)) {
 		/* if it is interrupted, then it is going to be freed in finish interrupt */
 		*interrupted = TRUE;
 	} else {
@@ -1964,7 +1978,7 @@ mono_thread_info_uninstall_interrupt (gboolean *interrupted)
 static MonoThreadInfoInterruptToken*
 set_interrupt_state (MonoThreadInfo *info)
 {
-	MonoThreadInfoInterruptToken *token, *previous_token;
+	MonoThreadInfoInterruptToken *token, *previous_token, *next_token;
 
 	g_assertf (info, ""); // f includes __func__
 
@@ -1975,13 +1989,14 @@ set_interrupt_state (MonoThreadInfo *info)
 		previous_token = info->interrupt_token;
 
 		/* Already interrupted */
-		if (previous_token == INTERRUPT_STATE) {
+		if (token_is_interrupted(previous_token)) {
 			token = NULL;
 			break;
 		}
 
 		token = previous_token;
-	} while (mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, INTERRUPT_STATE, previous_token) != previous_token);
+		next_token = (MonoThreadInfoInterruptToken*)(token ? ((uintptr_t)token->prev | INTERRUPT_STATE) : INTERRUPT_STATE);
+	} while (mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, next_token, token) != token);
 
 	return token;
 }
@@ -2049,13 +2064,15 @@ void
 mono_thread_info_clear_self_interrupt (void)
 {
 	MonoThreadInfo *info;
-	MonoThreadInfoInterruptToken *previous_token;
+	MonoThreadInfoInterruptToken *previous_token, *interrupt_token, *next_token;
 
 	info = mono_thread_info_current ();
 	g_assertf (info, ""); // f includes __func__
 
-	previous_token = (MonoThreadInfoInterruptToken *)mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, NULL, INTERRUPT_STATE);
-	g_assert (previous_token == NULL || previous_token == INTERRUPT_STATE);
+	interrupt_token = info->interrupt_token;
+	next_token = (MonoThreadInfoInterruptToken *)((uintptr_t)interrupt_token & ~INTERRUPT_STATE);
+	previous_token = (MonoThreadInfoInterruptToken *)mono_atomic_cas_ptr ((gpointer*) &info->interrupt_token, next_token, interrupt_token);
+	g_assert (previous_token == next_token || previous_token == interrupt_token);
 
 	THREADS_INTERRUPT_DEBUG ("interrupt clear self tid %p previous_token %p\n", mono_thread_info_get_tid (info), previous_token);
 }
@@ -2064,7 +2081,7 @@ gboolean
 mono_thread_info_is_interrupt_state (MonoThreadInfo *info)
 {
 	g_assertf (info, ""); // f includes __func__
-	return mono_atomic_load_ptr ((gpointer*) &info->interrupt_token) == INTERRUPT_STATE;
+	return token_is_interrupted(mono_atomic_load_ptr ((gpointer*) &info->interrupt_token));
 }
 
 void
@@ -2074,7 +2091,7 @@ mono_thread_info_describe_interrupt_token (MonoThreadInfo *info, GString *text)
 
 	if (!mono_atomic_load_ptr ((gpointer*) &info->interrupt_token))
 		g_string_append_printf (text, "not waiting");
-	else if (mono_atomic_load_ptr ((gpointer*) &info->interrupt_token) == INTERRUPT_STATE)
+	else if (token_is_interrupted(mono_atomic_load_ptr ((gpointer*) &info->interrupt_token)))
 		g_string_append_printf (text, "interrupted state");
 	else
 		g_string_append_printf (text, "waiting");
