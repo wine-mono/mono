@@ -118,9 +118,19 @@ void
 mono_disassemble_code (MonoCompile *cfg, guint8 *code, int size, char *id)
 {
 #if HOST_WIN32
-	/* Wine Mono: We can't really access objdump, so just break if there's a debugger. */
-	if (IsDebuggerPresent())
-		DebugBreak();
+	/* Wine Mono: We can't really access objdump, so break if there's a debugger attached.
+	 * If not, use winedbg. */
+	if (IsDebuggerPresent ())
+		DebugBreak ();
+	else {
+		DWORD pid = GetCurrentProcessId ();
+		char* cmdline;
+
+		cmdline = g_strdup_printf ("winedbg --command \"attach %lu\ndisassemble 0x%p,0x%p\"",
+			pid, code, code + size);
+
+		system (cmdline);
+	}
 #else
 #ifndef DISABLE_LOGGING
 	GHashTable *offset_to_bb_hash = NULL;
